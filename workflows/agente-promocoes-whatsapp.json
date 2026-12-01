@@ -1,0 +1,1979 @@
+{
+  "name": "Agente de Promocoes WhatsApp",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 9 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "acd96792-2405-4886-a985-712c8f4620f4",
+      "name": "Agendamento 9h30 (seg-sex)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0",
+              "name": "cota_diaria",
+              "value": 50,
+              "type": "number"
+            },
+            {
+              "id": "1",
+              "name": "intervalo_min_seg",
+              "value": 60,
+              "type": "number"
+            },
+            {
+              "id": "2",
+              "name": "intervalo_max_seg",
+              "value": 120,
+              "type": "number"
+            },
+            {
+              "id": "3",
+              "name": "tamanho_lote",
+              "value": 25,
+              "type": "number"
+            },
+            {
+              "id": "4",
+              "name": "pausa_lote_seg",
+              "value": 600,
+              "type": "number"
+            },
+            {
+              "id": "5",
+              "name": "uazapi_base_url",
+              "value": "https://SEU_SERVIDOR.uazapi.com",
+              "type": "string"
+            },
+            {
+              "id": "6",
+              "name": "uazapi_token",
+              "value": "UAZAPI_TOKEN",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c72e5cc9-f31c-47c6-9095-64dc091780ae",
+      "name": "Config disparo",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Promocoes"
+        },
+        "options": {}
+      },
+      "id": "4196a1bf-0f31-49ce-9d61-d8e09d37c663",
+      "name": "Ler promocoes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleApi": {
+          "id": "GOOGLE_CREDENTIAL_ID",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Contatos"
+        },
+        "options": {}
+      },
+      "id": "75e6f6a1-f986-4250-9f70-93bd87e99b44",
+      "name": "Ler contatos",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleApi": {
+          "id": "GOOGLE_CREDENTIAL_ID",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config disparo').first().json;\n\nfunction normalizarTelefone(bruto) {\n  let d = String(bruto == null ? '' : bruto).replace(/\\D/g, '');\n  if (!d) return null;\n  d = d.replace(/^0+/, '');\n  if (d.startsWith('55') && (d.length === 12 || d.length === 13)) return d;\n  if (d.length === 10 || d.length === 11) return '55' + d;\n  if (d.length === 12 || d.length === 13) return d;\n  return null;\n}\nfunction hash(s) {\n  let h = 0;\n  for (let i = 0; i < String(s).length; i++) { h = (h * 31 + String(s).charCodeAt(i)) | 0; }\n  return Math.abs(h);\n}\nfunction dinheiro(v) {\n  return Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });\n}\nconst PALAVRAS_NEGOCIO = ['AUTO', 'PECA', 'RETIF', 'MECAN', 'LTDA', 'COMERCIO', 'DIESEL',\n  'CENTRO', 'DISTRIB', 'TRANSP', 'OFICINA', 'AGRO', 'MAQ', 'MOTOR', 'TRUCK', 'CAR ', 'EIRELI'];\nfunction saudacao(nome) {\n  const n = String(nome == null ? '' : nome).trim();\n  if (!n) return '';\n  const limpo = n.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toUpperCase();\n  const palavras = limpo.split(/\\s+/).filter(Boolean);\n  if (palavras.length !== 1) return '';\n  if (PALAVRAS_NEGOCIO.some(function (k) { return limpo.includes(k); })) return '';\n  return ', ' + n.charAt(0).toUpperCase() + n.slice(1).toLowerCase();\n}\nfunction unidade(und) {\n  const u = String(und == null ? '' : und).trim().toUpperCase();\n  if (u === 'JG') return 'o jogo';\n  return 'a unidade';\n}\nfunction pedido(und) {\n  const u = String(und == null ? '' : und).trim().toUpperCase();\n  if (u === 'JG') return 'Quantos jogos a gente separa pra você?';\n  return 'Quantas unidades a gente separa pra você?';\n}\n\n// ---------- Mensagem 1: 2 variacoes por abordagem -------------------------\nconst TEMPLATES = {\n  DESCOBERTA: [\n    function (n) { return 'Oi' + n + '! Aqui é a RP Motores.\\n\\nA Black foi prorrogada e termina hoje. Queremos mandar só o que faz sentido pra você: qual linha você mais trabalha - motor leve, pesado, ou os dois?\\n\\nResponde aqui que a gente separa.'; },\n    function (n) { return 'Bom dia' + n + '! Aqui é a RP Motores.\\n\\nA Black foi prorrogada até hoje. Antes de te mandar a condição, queria acertar: o que entra mais aí no seu dia - retífica, oficina, ou revenda de balcão?\\n\\nMe diz que a gente manda a peça certa.'; }\n  ],\n  REATIVACAO: [\n    function (n) { return 'Quanto tempo' + n + '! Aqui é a RP Motores.\\n\\nA Black foi prorrogada e termina hoje. Separamos uma condição pra clientes que a gente quer ver de volta.\\n\\nTe mandamos?'; },\n    function (n) { return 'Oi' + n + '! Aqui é a RP Motores.\\n\\nFaz um tempo que a gente não atende você. A Black foi prorrogada até hoje e é uma boa pra retomar.\\n\\nPosso mandar?'; }\n  ],\n  RETIFICA: [\n    function (n, p) { return 'Bom dia' + n + '! Aqui é a RP Motores.\\n\\nQual motor mais tem entrado aí na retífica esse mês? Pergunto porque tem uma condição em ' + p + ' na Black, que foi prorrogada e termina hoje.\\n\\nResponde aqui que a gente confere.'; },\n    function (n, p) { return 'Olá' + n + '! Aqui é a RP Motores.\\n\\nA Black foi prorrogada até hoje e ainda tem uma condição em ' + p + '. O lote é pequeno.\\n\\nQuer que a gente mande?'; }\n  ],\n  OFICINA: [\n    function (n, p) { return 'Fala' + n + '! Aqui é a RP Motores.\\n\\nA Black foi prorrogada e termina hoje. Tem uma condição em ' + p + ' com um preço que a gente não sabe se vai repetir.\\n\\nQuer ver?'; },\n    function (n, p) { return 'Oi' + n + ', tudo bem? Aqui é a RP Motores.\\n\\nA Black foi prorrogada até hoje e tem uma condição em ' + p + ' que pode valer a pena pro que você atende.\\n\\nPosso mandar?'; }\n  ],\n  FROTA: [\n    function (n, p) { return 'Oi' + n + '! Aqui é a RP Motores.\\n\\nA Black foi prorrogada e termina hoje. Separamos uma condição em ' + p + ' de linha pesada - dá pra deixar reposição em estoque bem abaixo da tabela.\\n\\nTe mandamos?'; },\n    function (n, p) { return 'Bom dia' + n + '! Aqui é a RP Motores.\\n\\nÚltimo dia da Black, que foi prorrogada. Tem uma condição em ' + p + ' pra linha pesada, enquanto durar o estoque.\\n\\nQuer que a gente passe?'; }\n  ],\n  AUTOPECAS: [\n    function (n, p) { return 'Oi' + n + '! Aqui é a RP Motores.\\n\\nA Black foi prorrogada e termina hoje. Tem uma condição em ' + p + ' com margem bem melhor pra revenda.\\n\\nPosso te passar o número?'; },\n    function (n, p) { return 'Olá' + n + '! Aqui é a RP Motores.\\n\\nÚltimo dia da Black, que foi prorrogada. Tem uma condição em ' + p + ' bem abaixo do que costuma sair.\\n\\nQuer dar uma olhada?'; }\n  ]\n};\n\nfunction montarMensagem1(contato, promo) {\n  const n = saudacao(contato.nome);\n  const peca = String(promo.tipo_peca || 'peça de motor').toLowerCase();\n  const v = hash(String(contato.telefone) + '|variante') % 2;\n  const modo = String(contato.modo_abordagem || 'OFERTA').trim().toUpperCase();\n  const faixa = String(contato.faixa || '').trim();\n  const seg = String(contato.segmento || '').trim().toUpperCase();\n\n  if (modo === 'DESCOBERTA') return { texto: TEMPLATES.DESCOBERTA[v](n), tpl: 'DESCOBERTA', variante: v === 0 ? 'A' : 'B' };\n  if (faixa.startsWith('4.') || faixa.startsWith('5.')) return { texto: TEMPLATES.REATIVACAO[v](n), tpl: 'REATIVACAO', variante: v === 0 ? 'A' : 'B' };\n  if (seg === 'RETIFICA') return { texto: TEMPLATES.RETIFICA[v](n, peca), tpl: 'RETIFICA', variante: v === 0 ? 'A' : 'B' };\n  if (seg === 'OFICINA') return { texto: TEMPLATES.OFICINA[v](n, peca), tpl: 'OFICINA', variante: v === 0 ? 'A' : 'B' };\n  if (seg === 'FROTA') return { texto: TEMPLATES.FROTA[v](n, peca), tpl: 'FROTA', variante: v === 0 ? 'A' : 'B' };\n  return { texto: TEMPLATES.AUTOPECAS[v](n, peca), tpl: 'AUTOPECAS', variante: v === 0 ? 'A' : 'B' };\n}\n\nfunction montarMensagem2(contato, promo) {\n  const n = saudacao(contato.nome);\n  const de = dinheiro(promo.preco_de);\n  const por = dinheiro(promo.preco_por);\n  const cod = String(promo.codigo_original || '').trim();\n  const forn = String(promo.fornecedor || '').trim();\n  const linhaCod = (forn ? forn : '') + (forn && cod ? ' - ' : '') + (cod ? 'cód. ' + cod : '');\n  return 'Show' + n + '! Segue a condição da Black:\\n\\n' +\n    '*' + String(promo.descricao || '').trim() + '*\\n' +\n    (linhaCod ? linhaCod + '\\n' : '') + '\\n' +\n    'De ~R$ ' + de + '~ por *R$ ' + por + '* ' + unidade(promo.und) + '\\n\\n' +\n    'Pagamento à vista no Pix ou no débito, ou parcelado no cartão de crédito.\\n\\n' +\n    'A Black foi *prorrogada até hoje, ' + String(promo.validade || '').trim() + '*, ou enquanto durar o estoque.\\n\\n' +\n    pedido(promo.und) + '\\n\\n' +\n    'Se preferir falar direto com um vendedor, é só avisar que é *sobre esta promoção* - ou encaminhar esta mensagem com a foto pra ele. Só isso já basta.\\n\\n' +\n    '_Valores para PJ - Para não receber mais, responda SAIR_';\n}\n\n// ---------- so dia util ----------------------------------------------------\nconst agora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }));\nconst dia = agora.getDay();\nif (dia < 1 || dia > 5) return [];\n\n// ---------- promocoes ativas ----------------------------------------------\nconst promos = {};\nlet ativas = 0;\nfor (const it of $('Ler promocoes').all()) {\n  const p = it.json || {};\n  if (String(p.ativo || '').trim().toUpperCase() !== 'SIM') continue;\n  promos[String(p.id_item).trim()] = p;\n  ativas++;\n}\nif (ativas === 0) throw new Error('Nenhuma promocao com ativo = SIM na aba Promocoes.');\n\n// ---------- fila ------------------------------------------------------------\nconst cota = Number(cfg.cota_diaria) || 50;\nconst vistos = new Set();\nconst fila = [];\n\nfor (const item of $input.all()) {\n  const c = item.json || {};\n\n  // ja pediu para sair: nunca mais\n  if (String(c.optout == null ? '' : c.optout).trim()) continue;\n  // ja entrou no funil nesta rodada\n  if (String(c.estagio == null ? '' : c.estagio).trim()) continue;\n\n  const numero = normalizarTelefone(c.telefone);\n  if (!numero || vistos.has(numero)) continue;\n\n  const promo = promos[String(c.item_designado).trim()];\n  if (!promo) continue;   // item desativado ou sem designacao\n\n  vistos.add(numero);\n  const m = montarMensagem1(c, promo);\n  fila.push({\n    numero: numero,\n    telefone: String(c.telefone),\n    nome: c.nome,\n    texto: m.texto,\n    template: m.tpl,\n    variante: m.variante,\n    item: promo.id_item,\n    peca: promo.descricao,\n  });\n  if (fila.length >= cota) break;\n}\n\nif (fila.length === 0) {\n  throw new Error('Nenhum contato elegivel hoje. Pode ser que toda a base ja esteja com estagio preenchido, ou que nenhuma promocao esteja ativa.');\n}\n\nreturn fila.map(function (c, i) {\n  return { json: Object.assign({}, c, { indice: i, total_hoje: fila.length }) };\n});"
+      },
+      "id": "c87bf98d-4341-4a1c-9475-357aeacd7cda",
+      "name": "Preparar disparo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "52df6d1c-ffc9-4d33-908d-936850a027f6",
+      "name": "Loop de envio",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1104,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config disparo').first().json.uazapi_base_url }}/send/text",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "={{ $('Config disparo').first().json.uazapi_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.numero, text: $json.texto }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "eb0fd7e1-c2ee-4850-aa56-3dd0fac29db3",
+      "name": "Enviar mensagem 1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1344,
+        144
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Contatos"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "telefone": "={{ $('Loop de envio').item.json.telefone }}",
+            "estagio": "1",
+            "data_msg1": "={{ $now.setZone('America/Sao_Paulo').toFormat('dd/MM/yyyy HH:mm') }}"
+          },
+          "matchingColumns": [
+            "telefone"
+          ],
+          "schema": [
+            {
+              "id": "nome",
+              "displayName": "nome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "telefone",
+              "displayName": "telefone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "optout",
+              "displayName": "optout",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "empresa",
+              "displayName": "empresa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "dias_inativo",
+              "displayName": "dias_inativo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "perfil",
+              "displayName": "perfil",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "faixa",
+              "displayName": "faixa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "codigo_cliente",
+              "displayName": "codigo_cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "perfil_juridico",
+              "displayName": "perfil_juridico",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "perfil_fisico",
+              "displayName": "perfil_fisico",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "grupo_cliente",
+              "displayName": "grupo_cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "segmento",
+              "displayName": "segmento",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "linha",
+              "displayName": "linha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "item_designado",
+              "displayName": "item_designado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "rodada",
+              "displayName": "rodada",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "estagio",
+              "displayName": "estagio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data_msg1",
+              "displayName": "data_msg1",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data_msg2",
+              "displayName": "data_msg2",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "optout_data",
+              "displayName": "optout_data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "optout_texto",
+              "displayName": "optout_texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "modo_abordagem",
+              "displayName": "modo_abordagem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "segmento_descoberto",
+              "displayName": "segmento_descoberto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "ec751881-0b5d-4d08-857a-304592a4e1d6",
+      "name": "Marcar estagio 1",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1568,
+        144
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleApi": {
+          "id": "GOOGLE_CREDENTIAL_ID",
+          "name": "Google Service Account account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "amount": "={{ (() => { const c = $('Config disparo').first().json; const i = $runIndex; const base = Math.floor(Math.random() * (c.intervalo_max_seg - c.intervalo_min_seg + 1)) + c.intervalo_min_seg; return (i > 0 && i % c.tamanho_lote === 0) ? base + c.pausa_lote_seg : base; })() }}"
+      },
+      "id": "87ed86eb-3497-4fe6-bda9-9604882aab29",
+      "name": "Intervalo entre envios",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1792,
+        144
+      ],
+      "webhookId": "rp-uazapi-resposta"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rp-uazapi-resposta",
+        "options": {}
+      },
+      "id": "72a2767f-a751-49f9-9621-3cc7e24b9e56",
+      "name": "Webhook Uazapi",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        544
+      ],
+      "webhookId": "rp-uazapi-resposta"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0",
+              "name": "uazapi_base_url",
+              "value": "https://SEU_SERVIDOR.uazapi.com",
+              "type": "string"
+            },
+            {
+              "id": "1",
+              "name": "uazapi_token",
+              "value": "UAZAPI_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "2",
+              "name": "vend_1_nome",
+              "value": "Vendedor 1",
+              "type": "string"
+            },
+            {
+              "id": "3",
+              "name": "vend_1_numero",
+              "value": "5500000000001",
+              "type": "string"
+            },
+            {
+              "id": "4",
+              "name": "vend_2_nome",
+              "value": "Vendedor 2",
+              "type": "string"
+            },
+            {
+              "id": "5",
+              "name": "vend_2_numero",
+              "value": "5500000000002",
+              "type": "string"
+            },
+            {
+              "id": "6",
+              "name": "vend_3_nome",
+              "value": "Vendedor 3",
+              "type": "string"
+            },
+            {
+              "id": "7",
+              "name": "vend_3_numero",
+              "value": "5500000000003",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "009fae03-8707-4681-b903-63525267f83d",
+      "name": "Config resposta",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        432,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Promocoes"
+        },
+        "options": {}
+      },
+      "id": "60298a98-ebc2-4c31-85da-93f12e89ca89",
+      "name": "Ler promocoes resposta",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        656,
+        544
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleApi": {
+          "id": "GOOGLE_CREDENTIAL_ID",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Contatos"
+        },
+        "options": {}
+      },
+      "id": "3aeba54e-b749-4d92-a52a-de8cc8cb3e76",
+      "name": "Ler contatos resposta",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        544
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleApi": {
+          "id": "GOOGLE_CREDENTIAL_ID",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config resposta').first().json;\n\nfunction normalizarTelefone(bruto) {\n  let d = String(bruto == null ? '' : bruto).replace(/\\D/g, '');\n  if (!d) return null;\n  d = d.replace(/^0+/, '');\n  if (d.startsWith('55') && (d.length === 12 || d.length === 13)) return d;\n  if (d.length === 10 || d.length === 11) return '55' + d;\n  if (d.length === 12 || d.length === 13) return d;\n  return null;\n}\nfunction hash(s) {\n  let h = 0;\n  for (let i = 0; i < String(s).length; i++) { h = (h * 31 + String(s).charCodeAt(i)) | 0; }\n  return Math.abs(h);\n}\nfunction dinheiro(v) {\n  return Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });\n}\nconst PALAVRAS_NEGOCIO = ['AUTO', 'PECA', 'RETIF', 'MECAN', 'LTDA', 'COMERCIO', 'DIESEL',\n  'CENTRO', 'DISTRIB', 'TRANSP', 'OFICINA', 'AGRO', 'MAQ', 'MOTOR', 'TRUCK', 'CAR ', 'EIRELI'];\nfunction saudacao(nome) {\n  const n = String(nome == null ? '' : nome).trim();\n  if (!n) return '';\n  const limpo = n.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toUpperCase();\n  const palavras = limpo.split(/\\s+/).filter(Boolean);\n  if (palavras.length !== 1) return '';\n  if (PALAVRAS_NEGOCIO.some(function (k) { return limpo.includes(k); })) return '';\n  return ', ' + n.charAt(0).toUpperCase() + n.slice(1).toLowerCase();\n}\nfunction unidade(und) {\n  const u = String(und == null ? '' : und).trim().toUpperCase();\n  if (u === 'JG') return 'o jogo';\n  return 'a unidade';\n}\nfunction pedido(und) {\n  const u = String(und == null ? '' : und).trim().toUpperCase();\n  if (u === 'JG') return 'Quantos jogos a gente separa pra você?';\n  return 'Quantas unidades a gente separa pra você?';\n}\n\n// ---------- Mensagem 1: 2 variacoes por abordagem -------------------------\nconst TEMPLATES = {\n  DESCOBERTA: [\n    function (n) { return 'Oi' + n + '! Aqui é a RP Motores.\\n\\nA Black foi prorrogada e termina hoje. Queremos mandar só o que faz sentido pra você: qual linha você mais trabalha - motor leve, pesado, ou os dois?\\n\\nResponde aqui que a gente separa.'; },\n    function (n) { return 'Bom dia' + n + '! Aqui é a RP Motores.\\n\\nA Black foi prorrogada até hoje. Antes de te mandar a condição, queria acertar: o que entra mais aí no seu dia - retífica, oficina, ou revenda de balcão?\\n\\nMe diz que a gente manda a peça certa.'; }\n  ],\n  REATIVACAO: [\n    function (n) { return 'Quanto tempo' + n + '! Aqui é a RP Motores.\\n\\nA Black foi prorrogada e termina hoje. Separamos uma condição pra clientes que a gente quer ver de volta.\\n\\nTe mandamos?'; },\n    function (n) { return 'Oi' + n + '! Aqui é a RP Motores.\\n\\nFaz um tempo que a gente não atende você. A Black foi prorrogada até hoje e é uma boa pra retomar.\\n\\nPosso mandar?'; }\n  ],\n  RETIFICA: [\n    function (n, p) { return 'Bom dia' + n + '! Aqui é a RP Motores.\\n\\nQual motor mais tem entrado aí na retífica esse mês? Pergunto porque tem uma condição em ' + p + ' na Black, que foi prorrogada e termina hoje.\\n\\nResponde aqui que a gente confere.'; },\n    function (n, p) { return 'Olá' + n + '! Aqui é a RP Motores.\\n\\nA Black foi prorrogada até hoje e ainda tem uma condição em ' + p + '. O lote é pequeno.\\n\\nQuer que a gente mande?'; }\n  ],\n  OFICINA: [\n    function (n, p) { return 'Fala' + n + '! Aqui é a RP Motores.\\n\\nA Black foi prorrogada e termina hoje. Tem uma condição em ' + p + ' com um preço que a gente não sabe se vai repetir.\\n\\nQuer ver?'; },\n    function (n, p) { return 'Oi' + n + ', tudo bem? Aqui é a RP Motores.\\n\\nA Black foi prorrogada até hoje e tem uma condição em ' + p + ' que pode valer a pena pro que você atende.\\n\\nPosso mandar?'; }\n  ],\n  FROTA: [\n    function (n, p) { return 'Oi' + n + '! Aqui é a RP Motores.\\n\\nA Black foi prorrogada e termina hoje. Separamos uma condição em ' + p + ' de linha pesada - dá pra deixar reposição em estoque bem abaixo da tabela.\\n\\nTe mandamos?'; },\n    function (n, p) { return 'Bom dia' + n + '! Aqui é a RP Motores.\\n\\nÚltimo dia da Black, que foi prorrogada. Tem uma condição em ' + p + ' pra linha pesada, enquanto durar o estoque.\\n\\nQuer que a gente passe?'; }\n  ],\n  AUTOPECAS: [\n    function (n, p) { return 'Oi' + n + '! Aqui é a RP Motores.\\n\\nA Black foi prorrogada e termina hoje. Tem uma condição em ' + p + ' com margem bem melhor pra revenda.\\n\\nPosso te passar o número?'; },\n    function (n, p) { return 'Olá' + n + '! Aqui é a RP Motores.\\n\\nÚltimo dia da Black, que foi prorrogada. Tem uma condição em ' + p + ' bem abaixo do que costuma sair.\\n\\nQuer dar uma olhada?'; }\n  ]\n};\n\nfunction montarMensagem1(contato, promo) {\n  const n = saudacao(contato.nome);\n  const peca = String(promo.tipo_peca || 'peça de motor').toLowerCase();\n  const v = hash(String(contato.telefone) + '|variante') % 2;\n  const modo = String(contato.modo_abordagem || 'OFERTA').trim().toUpperCase();\n  const faixa = String(contato.faixa || '').trim();\n  const seg = String(contato.segmento || '').trim().toUpperCase();\n\n  if (modo === 'DESCOBERTA') return { texto: TEMPLATES.DESCOBERTA[v](n), tpl: 'DESCOBERTA', variante: v === 0 ? 'A' : 'B' };\n  if (faixa.startsWith('4.') || faixa.startsWith('5.')) return { texto: TEMPLATES.REATIVACAO[v](n), tpl: 'REATIVACAO', variante: v === 0 ? 'A' : 'B' };\n  if (seg === 'RETIFICA') return { texto: TEMPLATES.RETIFICA[v](n, peca), tpl: 'RETIFICA', variante: v === 0 ? 'A' : 'B' };\n  if (seg === 'OFICINA') return { texto: TEMPLATES.OFICINA[v](n, peca), tpl: 'OFICINA', variante: v === 0 ? 'A' : 'B' };\n  if (seg === 'FROTA') return { texto: TEMPLATES.FROTA[v](n, peca), tpl: 'FROTA', variante: v === 0 ? 'A' : 'B' };\n  return { texto: TEMPLATES.AUTOPECAS[v](n, peca), tpl: 'AUTOPECAS', variante: v === 0 ? 'A' : 'B' };\n}\n\nfunction montarMensagem2(contato, promo) {\n  const n = saudacao(contato.nome);\n  const de = dinheiro(promo.preco_de);\n  const por = dinheiro(promo.preco_por);\n  const cod = String(promo.codigo_original || '').trim();\n  const forn = String(promo.fornecedor || '').trim();\n  const linhaCod = (forn ? forn : '') + (forn && cod ? ' - ' : '') + (cod ? 'cód. ' + cod : '');\n  return 'Show' + n + '! Segue a condição da Black:\\n\\n' +\n    '*' + String(promo.descricao || '').trim() + '*\\n' +\n    (linhaCod ? linhaCod + '\\n' : '') + '\\n' +\n    'De ~R$ ' + de + '~ por *R$ ' + por + '* ' + unidade(promo.und) + '\\n\\n' +\n    'Pagamento à vista no Pix ou no débito, ou parcelado no cartão de crédito.\\n\\n' +\n    'A Black foi *prorrogada até hoje, ' + String(promo.validade || '').trim() + '*, ou enquanto durar o estoque.\\n\\n' +\n    pedido(promo.und) + '\\n\\n' +\n    'Se preferir falar direto com um vendedor, é só avisar que é *sobre esta promoção* - ou encaminhar esta mensagem com a foto pra ele. Só isso já basta.\\n\\n' +\n    '_Valores para PJ - Para não receber mais, responda SAIR_';\n}\n\nconst FRASES = [\n  'nao quero mais', 'nao quero receber', 'nao me manda', 'nao me mande',\n  'nao mande mais', 'nao manda mais', 'para de mandar', 'pare de mandar',\n  'me tira da lista', 'me tire da lista', 'sair da lista', 'nao tenho interesse',\n  'sem interesse', 'nao me interessa', 'me remove', 'me remova', 'descadastr',\n  'nao perturbe', 'e spam', 'isso e spam', 'nao autorizei', 'como conseguiram meu numero'\n];\nconst CURTAS = ['sair', 'sai', 'parar', 'pare', 'para', 'stop', 'remover', 'remove',\n  'cancelar', 'cancela', 'spam', 'nao', 'nao obrigado', 'nao obrigada', 'nao quero'];\nfunction pediuParaSair(texto) {\n  const limpo = String(texto || '').toLowerCase().normalize('NFD')\n    .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9\\s]/g, ' ')\n    .replace(/\\s+/g, ' ').trim();\n  const palavras = limpo ? limpo.split(' ') : [];\n  if (FRASES.some(function (f) { return limpo.includes(f); })) return true;\n  if (palavras.length > 0 && palavras.length <= 3) return CURTAS.indexOf(limpo) !== -1;\n  return false;\n}\n\nconst w = $('Webhook Uazapi').first().json;\nconst b = w.body || w || {};\nconst m = b.message || {};\n\nif (b.EventType !== 'messages') return [];\nif (m.fromMe === true || m.wasSentByApi === true) return [];\nif (m.isGroup === true) return [];\n\nconst texto = String(m.text || m.content || '').trim();\nif (!texto) return [];\n\n// ---------- numero real -----------------------------------------------------\nlet bruto = String(m.sender_pn || '');\nif (!bruto || bruto.includes('@lid')) bruto = String(m.chatid || '');\nif (!bruto || bruto.includes('@lid')) bruto = String((b.chat && b.chat.wa_chatid) || '');\nlet numero = bruto.split('@')[0].split(':')[0].replace(/\\D/g, '');\nif (numero.length === 10 || numero.length === 11) numero = '55' + numero;\nif (numero.length < 12) return [];\n\nconst agoraBR = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });\n\n// ---------- acha o contato (8 ultimos digitos) -------------------------------\nconst chave = numero.slice(-8);\nlet contato = null;\nfor (const it of $('Ler contatos resposta').all()) {\n  const t = String((it.json || {}).telefone || '').replace(/\\D/g, '');\n  if (t && t.slice(-8) === chave) { contato = it.json; break; }\n}\nif (!contato) {\n  return [{ json: { acao: 'ignorar', motivo: 'numero fora da base', numero: numero } }];\n}\n\n// ---------- ja saiu: silencio total -----------------------------------------\nif (String(contato.optout == null ? '' : contato.optout).trim()) {\n  return [{ json: { acao: 'ignorar', motivo: 'optout', numero: numero } }];\n}\n\n// ---------- pediu para sair agora -------------------------------------------\nif (pediuParaSair(texto)) {\n  return [{ json: {\n    acao: 'optout', numero: numero, telefone: String(contato.telefone),\n    optout: 'SIM', optout_data: agoraBR, optout_texto: texto.slice(0, 200)\n  } }];\n}\n\nconst estagio = String(contato.estagio == null ? '' : contato.estagio).trim();\n\n// ---------- estagio 1: responde com a oferta ---------------------------------\nif (estagio === '1') {\n  const promos = {};\n  for (const it of $('Ler promocoes resposta').all()) {\n    const p = it.json || {};\n    promos[String(p.id_item).trim()] = p;\n  }\n  const promo = promos[String(contato.item_designado).trim()];\n  if (!promo) {\n    return [{ json: { acao: 'ignorar', motivo: 'item designado nao encontrado', numero: numero } }];\n  }\n  const img = String(promo.imagem_url == null ? '' : promo.imagem_url).trim();\n\n  return [{ json: {\n    acao: 'oferta', numero: numero, telefone: String(contato.telefone),\n    nome: contato.nome, texto: montarMensagem2(contato, promo),\n    item: promo.id_item, data_msg2: agoraBR,\n    imagem_url: img,\n    endpoint: img ? '/send/media' : '/send/text',\n    resposta_cliente: texto.slice(0, 200)\n  } }];\n}\n\n// ---------- estagio 2: ja viu preco, agora vao os cartoes ---------------------\nif (estagio === '2') {\n  const n = saudacao(contato.nome);\n  const aviso = 'Perfeito' + n + '! \\ud83d\\udc4b\\n\\n' +\n    'Obrigado pelo interesse! Vou te encaminhar para os nossos vendedores - os contatos chegam logo abaixo, é só tocar em um deles.\\n\\n' +\n    '*Importante:* ao chamar o vendedor, avise que é *sobre a promoção*. Ou, mais rápido ainda, *encaminhe pra ele a foto ou a mensagem da promoção* que você recebeu aqui - só isso já basta.\\n\\n' +\n    '*RP Motores*';\n  return [{ json: {\n    acao: 'cartoes', numero: numero, telefone: String(contato.telefone),\n    nome: contato.nome, texto: aviso, data_msg3: agoraBR\n  } }];\n}\n\n// ---------- estagio 3 ou sem estagio -----------------------------------------\nreturn [{ json: { acao: 'ignorar', motivo: 'estagio ' + (estagio || 'vazio'), numero: numero } }];"
+      },
+      "id": "bc927ccf-099a-452d-b57d-2e39ee195e35",
+      "name": "Processar resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1088,
+        544
+      ],
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "optout",
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "optout",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "optout"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "oferta",
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "oferta",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "oferta"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "cartoes",
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "cartoes",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "cartoes"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "fallbackOutput": "none"
+        }
+      },
+      "id": "498e2ac1-4a68-4de7-91e6-2ed6a387c6b8",
+      "name": "Decidir acao",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1312,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Contatos"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "telefone": "={{ $json.telefone }}",
+            "optout": "={{ $json.optout }}",
+            "optout_texto": "={{ $json.optout_texto }}",
+            "optout_data": "={{ $json.optout_data }}"
+          },
+          "matchingColumns": [
+            "telefone"
+          ],
+          "schema": [
+            {
+              "id": "nome",
+              "displayName": "nome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "telefone",
+              "displayName": "telefone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "optout",
+              "displayName": "optout",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "empresa",
+              "displayName": "empresa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "dias_inativo",
+              "displayName": "dias_inativo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "perfil",
+              "displayName": "perfil",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "faixa",
+              "displayName": "faixa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "codigo_cliente",
+              "displayName": "codigo_cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "perfil_juridico",
+              "displayName": "perfil_juridico",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "perfil_fisico",
+              "displayName": "perfil_fisico",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "grupo_cliente",
+              "displayName": "grupo_cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "segmento",
+              "displayName": "segmento",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "linha",
+              "displayName": "linha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "item_designado",
+              "displayName": "item_designado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "rodada",
+              "displayName": "rodada",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "estagio",
+              "displayName": "estagio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "data_msg1",
+              "displayName": "data_msg1",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "data_msg2",
+              "displayName": "data_msg2",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "optout_data",
+              "displayName": "optout_data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "optout_texto",
+              "displayName": "optout_texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "modo_abordagem",
+              "displayName": "modo_abordagem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "segmento_descoberto",
+              "displayName": "segmento_descoberto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "5c1e4d6c-22dc-48bf-ab51-6157730bab89",
+      "name": "Gravar optout",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1552,
+        320
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleApi": {
+          "id": "GOOGLE_CREDENTIAL_ID",
+          "name": "Google Service Account account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config resposta').first().json.uazapi_base_url }}{{ $json.endpoint }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "={{ $('Config resposta').first().json.uazapi_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.imagem_url ? JSON.stringify({ number: $json.numero, type: 'image', file: $json.imagem_url, text: $json.texto }) : JSON.stringify({ number: $json.numero, text: $json.texto }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "b3d1733d-5081-423d-a3bf-eb0f444efe89",
+      "name": "Enviar oferta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1552,
+        544
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Contatos"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "telefone": "={{ $('Processar resposta').first().json.telefone }}",
+            "estagio": "2",
+            "data_msg2": "={{ $now.setZone('America/Sao_Paulo').toFormat('dd/MM/yyyy HH:mm') }}"
+          },
+          "matchingColumns": [
+            "telefone"
+          ],
+          "schema": [
+            {
+              "id": "nome",
+              "displayName": "nome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "telefone",
+              "displayName": "telefone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "optout",
+              "displayName": "optout",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "empresa",
+              "displayName": "empresa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "dias_inativo",
+              "displayName": "dias_inativo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "perfil",
+              "displayName": "perfil",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "faixa",
+              "displayName": "faixa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "codigo_cliente",
+              "displayName": "codigo_cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "perfil_juridico",
+              "displayName": "perfil_juridico",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "perfil_fisico",
+              "displayName": "perfil_fisico",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "grupo_cliente",
+              "displayName": "grupo_cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "segmento",
+              "displayName": "segmento",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "linha",
+              "displayName": "linha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "item_designado",
+              "displayName": "item_designado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "rodada",
+              "displayName": "rodada",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "estagio",
+              "displayName": "estagio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data_msg1",
+              "displayName": "data_msg1",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "data_msg2",
+              "displayName": "data_msg2",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "optout_data",
+              "displayName": "optout_data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "optout_texto",
+              "displayName": "optout_texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "modo_abordagem",
+              "displayName": "modo_abordagem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "segmento_descoberto",
+              "displayName": "segmento_descoberto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "827f4ec2-2861-48ff-8d20-7e4118db5e33",
+      "name": "Marcar estagio 2",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1776,
+        544
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleApi": {
+          "id": "GOOGLE_CREDENTIAL_ID",
+          "name": "Google Service Account account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config resposta').first().json.uazapi_base_url }}/send/text",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "={{ $('Config resposta').first().json.uazapi_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.numero, text: $json.texto }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "9ff45549-3d6e-479d-affd-2aed05c60261",
+      "name": "Enviar aviso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1552,
+        768
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst cfg = $('Config resposta').first().json;\nconst dados = $('Processar resposta').first().json;\nconst numero = dados.numero;\n\nconst vendedores = [\n  { nome: cfg.vend_1_nome, fone: cfg.vend_1_numero },\n  { nome: cfg.vend_2_nome, fone: cfg.vend_2_numero },\n  { nome: cfg.vend_3_nome, fone: cfg.vend_3_numero },\n];\n\nreturn vendedores\n  .filter(function (v) { return v.nome && String(v.nome).trim() && v.fone && String(v.fone).trim(); })\n  .map(function (v) {\n    return { json: {\n      numero: numero,\n      fullName: String(v.nome).trim() + ' - RP Motores',\n      phoneNumber: String(v.fone).trim(),\n      organization: 'RP Motores',\n    } };\n  });\n"
+      },
+      "id": "4149af8d-1e50-4db1-8d67-cbc7f566dbc0",
+      "name": "Montar cartoes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1776,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config resposta').first().json.uazapi_base_url }}/send/contact",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "={{ $('Config resposta').first().json.uazapi_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.numero, fullName: $json.fullName, phoneNumber: $json.phoneNumber, organization: $json.organization }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "a36b3c20-c667-44ff-988c-db0365674e40",
+      "name": "Enviar cartoes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        768
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Contatos"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "telefone": "={{ $('Processar resposta').first().json.telefone }}",
+            "estagio": "3"
+          },
+          "matchingColumns": [
+            "telefone"
+          ],
+          "schema": [
+            {
+              "id": "nome",
+              "displayName": "nome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "telefone",
+              "displayName": "telefone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "optout",
+              "displayName": "optout",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "empresa",
+              "displayName": "empresa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "dias_inativo",
+              "displayName": "dias_inativo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "perfil",
+              "displayName": "perfil",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "faixa",
+              "displayName": "faixa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "codigo_cliente",
+              "displayName": "codigo_cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "perfil_juridico",
+              "displayName": "perfil_juridico",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "perfil_fisico",
+              "displayName": "perfil_fisico",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "grupo_cliente",
+              "displayName": "grupo_cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "segmento",
+              "displayName": "segmento",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "linha",
+              "displayName": "linha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "item_designado",
+              "displayName": "item_designado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "rodada",
+              "displayName": "rodada",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "estagio",
+              "displayName": "estagio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data_msg1",
+              "displayName": "data_msg1",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "data_msg2",
+              "displayName": "data_msg2",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "optout_data",
+              "displayName": "optout_data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "optout_texto",
+              "displayName": "optout_texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "modo_abordagem",
+              "displayName": "modo_abordagem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "segmento_descoberto",
+              "displayName": "segmento_descoberto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "81df87e6-b839-4ad9-8e0b-510ce8ee1aca",
+      "name": "Marcar estagio 3",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2208,
+        768
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleApi": {
+          "id": "GOOGLE_CREDENTIAL_ID",
+          "name": "Google Service Account account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $json.body || $json || {};\nconst m = b.message || {};\n\nif (b.EventType !== 'messages') return [];\nif (m.fromMe === true || m.wasSentByApi === true) return [];\nif (m.isGroup === true) return [];\nif (!String(m.text || m.content || '').trim()) return [];\n\nreturn [{ json: $json }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        544
+      ],
+      "id": "c84e334f-9194-47f6-bbf9-55b6a3dc62fc",
+      "name": "Filtrar evento",
+      "alwaysOutputData": false
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Agendamento 9h30 (seg-sex)": {
+      "main": [
+        [
+          {
+            "node": "Config disparo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config disparo": {
+      "main": [
+        [
+          {
+            "node": "Ler promocoes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler promocoes": {
+      "main": [
+        [
+          {
+            "node": "Ler contatos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler contatos": {
+      "main": [
+        [
+          {
+            "node": "Preparar disparo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar disparo": {
+      "main": [
+        [
+          {
+            "node": "Loop de envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop de envio": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Enviar mensagem 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar mensagem 1": {
+      "main": [
+        [
+          {
+            "node": "Marcar estagio 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar estagio 1": {
+      "main": [
+        [
+          {
+            "node": "Intervalo entre envios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Intervalo entre envios": {
+      "main": [
+        [
+          {
+            "node": "Loop de envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Uazapi": {
+      "main": [
+        [
+          {
+            "node": "Filtrar evento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config resposta": {
+      "main": [
+        [
+          {
+            "node": "Ler promocoes resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler promocoes resposta": {
+      "main": [
+        [
+          {
+            "node": "Ler contatos resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler contatos resposta": {
+      "main": [
+        [
+          {
+            "node": "Processar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processar resposta": {
+      "main": [
+        [
+          {
+            "node": "Decidir acao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decidir acao": {
+      "main": [
+        [
+          {
+            "node": "Gravar optout",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar oferta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar oferta": {
+      "main": [
+        [
+          {
+            "node": "Marcar estagio 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar aviso": {
+      "main": [
+        [
+          {
+            "node": "Montar cartoes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar cartoes": {
+      "main": [
+        [
+          {
+            "node": "Enviar cartoes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar cartoes": {
+      "main": [
+        [
+          {
+            "node": "Marcar estagio 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar evento": {
+      "main": [
+        [
+          {
+            "node": "Config resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

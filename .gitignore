@@ -1,0 +1,6 @@
+# nada de dado real
+*.xlsx
+*.csv
+credentials*.json
+service-account*.json
+.env
